@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold &amp; Silver: n-month price change</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="prices.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --up: #008a17; --down: #dc3c3d; --flat: #9c9c9c;
+    --up-text: #006c10; --down-text: #b3261e;
+    --gold: #f47230; --silver: #257de0;
+    --warn-bg: #fff4d6; --warn-ink: #6b4a00; --accent: #257de0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --up: #0aac23; --down: #eb6263; --flat: #6b6b6b;
+      --up-text: #53c556; --down-text: #f08a8a;
+      --gold: #e76624; --silver: #338ced;
+      --warn-bg: #3a2e0a; --warn-ink: #f5d98a; --accent: #338ced;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 2px; }
+  h2 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--ink-2); margin: 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  section { margin-top: 16px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
+  .ctl label, .ctl .lbl { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  input[type=number] { width: 72px; padding: 6px 8px; font: inherit; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
+  input[type=range] { width: 220px; accent-color: var(--accent); }
+  button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis);
+    border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { background: var(--page); }
+  button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .notes { margin: 14px 0 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 13px; }
+  .notes li { margin-top: 3px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .metal { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .unit { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+  .hero { font-size: 40px; font-weight: 650; line-height: 1.1; margin: 10px 0 2px; }
+  .hero.up { color: var(--up-text); } .hero.down { color: var(--down-text); } .hero.flat { color: var(--ink-2); }
+  .verdict { font-weight: 600; }
+  .muted { color: var(--ink-2); }
+  .badge { display: inline-block; background: var(--warn-bg); color: var(--warn-ink); border-radius: 4px;
+    padding: 1px 6px; font-size: 12px; font-weight: 600; }
+  .warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 6px; padding: 6px 10px;
+    margin-top: 10px; font-size: 13px; }
+  .big { font-size: 24px; font-weight: 650; margin: 8px 0 8px; }
+  .prop { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+  .prop span { display: block; min-width: 0; }
+  .prop .u { background: var(--up); } .prop .f { background: var(--flat); } .prop .d { background: var(--down); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; }
+  .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; margin: 14px 0 0; }
+  .stats dt { font-size: 12px; color: var(--ink-2); }
+  .stats dd { margin: 0; font-weight: 600; }
+  .stats small { display: block; font-weight: 400; color: var(--ink-2); }
+
+  .chart { width: 100%; height: 520px; }
+  .chart.short { height: 380px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+
+  .tablewrap { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { position: sticky; top: 0; background: var(--surface); font-size: 12px; color: var(--ink-2);
+    cursor: pointer; user-select: none; border-bottom: 1px solid var(--axis); }
+  thead th:hover { color: var(--ink); }
+  td.up { color: var(--up-text); } td.down { color: var(--down-text); }
+  .err { padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gold &amp; Silver: price change over any span of months</h1>
+  <p class="sub" id="range"></p>
+  <p style="margin:6px 0 0"><a href="jewellery-plan.html" style="color:var(--accent)">Jewellery 11-month plan: Malabar vs Kalyan &rarr;</a></p>
+
+  <section class="card">
+    <div class="controls">
+      <div class="ctl">
+        <label for="nRange">Span (months)</label>
+        <div class="row">
+          <input type="range" id="nRange" min="1" max="120" step="1">
+          <input type="number" id="nNum" min="1" step="1" aria-label="Span in months">
+        </div>
+      </div>
+      <div class="ctl">
+        <span class="lbl">Quick spans</span>
+        <div class="row" id="presets"></div>
+      </div>
+      <div class="ctl">
+        <span class="lbl">Periods</span>
+        <div class="seg" id="mode">
+          <button data-mode="chunk" title="Consecutive periods, the newest ending at the latest month">Back-to-back</button>
+          <button data-mode="rolling" title="Every possible start month">Rolling</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <label for="thr">Minimum gain to count as up (%)</label>
+        <input type="number" id="thr" min="0" step="0.5" value="0">
+      </div>
+    </div>
+    <ul class="notes" id="notes"></ul>
+  </section>
+
+  <section class="tiles" id="heroTiles"></section>
+  <section class="tiles" id="winTiles"></section>
+
+  <section class="card">
+    <div class="head">
+      <div>
+        <h2 id="retTitle"></h2>
+        <p class="sub">Bars above the line are rises, below are falls. Both panels share one scale. Drag the bar underneath or scroll to zoom.</p>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--up)"></i>Up</span>
+        <span><i style="background:var(--flat)"></i>Below threshold / flat</span>
+        <span><i style="background:var(--down)"></i>Down</span>
+      </div>
+    </div>
+    <div class="chart" id="retChart"></div>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <div>
+        <h2>Monthly price history</h2>
+        <p class="sub">Gold in Rs per 10 g, silver in Rs per kg. Shaded months are provisional.</p>
+      </div>
+      <div class="seg" id="scale">
+        <button data-scale="log" title="Equal distances are equal percentage moves">Log scale</button>
+        <button data-scale="value">Linear</button>
+      </div>
+    </div>
+    <div class="chart short" id="priceChart"></div>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <div>
+        <h2>Every period</h2>
+        <p class="sub" id="tableSub"></p>
+      </div>
+    </div>
+    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  const P = window.PRICES;
+  if (!Array.isArray(P) || !P.length || !window.echarts) {
+    document.querySelector('main').innerHTML = '<div class="card err">' +
+      (!window.echarts ? 'Could not load the chart library. Check your internet connection and reload.'
+                       : 'prices.js was not found. Run convert-data.ps1 to create it.') + '</div>';
+    return;
+  }
+
+  const METALS = [
+    { key: 'gold',   name: 'Gold',   unit: 'Rs per 10 g', css: '--gold' },
+    { key: 'silver', name: 'Silver', unit: 'Rs per kg',   css: '--silver' }
+  ];
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const MIN_SAMPLE = 20;
+  const maxN = P.length - 1;
+  const state = { n: 6, mode: 'chunk', thr: 0, scale: 'log', sortKey: 'e', sortDir: -1 };
+
+  // ---------- formatting ----------
+  const mLabel = k => MON[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
+  const rs = v => 'Rs ' + Math.round(v).toLocaleString('en-IN');
+  const pct = (v, d = 1) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
+  const arrow = o => o === 'up' ? '▲' : o === 'down' ? '▼' : '–';
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const spanText = n => n + (n === 1 ? ' month' : ' months');
+
+  // ---------- calculation ----------
+  function outcome(ret, thr) {
+    if (ret < 0) return 'down';
+    if (ret > 0 && ret >= thr) return 'up';
+    return 'flat';
+  }
+  function leg(a, b, n) {
+    return { a, b, ret: (b - a) / a * 100, ann: (Math.pow(b / a, 12 / n) - 1) * 100 };
+  }
+  function computePeriods(n, mode) {
+    const last = P.length - 1, ends = [];
+    if (mode === 'rolling') { for (let e = n; e <= last; e++) ends.push(e); }
+    else { for (let e = last; e - n >= 0; e -= n) ends.unshift(e); }
+    return ends.map(e => {
+      const s = e - n;
+      return { s, e, prov: !!(P[s].provisional || P[e].provisional),
+               gold: leg(P[s].gold, P[e].gold, n), silver: leg(P[s].silver, P[e].silver, n) };
+    });
+  }
+  function stats(periods, key, thr) {
+    const c = { up: 0, down: 0, flat: 0 };
+    let sum = 0, best = periods[0], worst = periods[0];
+    for (const p of periods) {
+      c[outcome(p[key].ret, thr)]++;
+      sum += p[key].ret;
+      if (p[key].ret > best[key].ret) best = p;
+      if (p[key].ret < worst[key].ret) worst = p;
+    }
+    const sorted = periods.map(p => p[key].ret).sort((x, y) => x - y);
+    const mid = sorted.length >> 1;
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    return { c, total: periods.length, avg: sum / periods.length, median, best, worst };
+  }
+  const periodLabel = p => mLabel(P[p.s].month) + ' → ' + mLabel(P[p.e].month);
+
+  // ---------- tiles ----------
+  function renderTiles(periods) {
+    const latest = periods[periods.length - 1];
+    document.getElementById('heroTiles').innerHTML = METALS.map(m => {
+      const L = latest[m.key], o = outcome(L.ret, state.thr);
+      const word = o === 'up' ? 'Up' : o === 'down' ? 'Down' : (L.ret > 0 ? 'Up, but below your threshold' : 'Flat');
+      return `<div class="card">
+        <div class="metal"><span class="dot" style="background:var(${m.css})"></span>${m.name}
+          <span class="unit">${m.unit} · latest ${spanText(state.n)}</span></div>
+        <div class="hero ${o}">${arrow(o)} ${Math.abs(L.ret).toFixed(1)}%</div>
+        <div><span class="verdict">${word}</span> <span class="muted">· ${pct(L.ann)} a year annualised</span></div>
+        <div class="muted">${periodLabel(latest)} · ${rs(L.a)} → ${rs(L.b)}</div>
+        ${latest.prov ? '<div class="warn"><b>Provisional.</b> This period uses a month whose price is not yet final, so the figure may change.</div>' : ''}
+      </div>`;
+    }).join('');
+
+    document.getElementById('winTiles').innerHTML = METALS.map(m => {
+      const s = stats(periods, m.key, state.thr), w = k => (s.c[k] / s.total * 100);
+      const few = s.total < MIN_SAMPLE;
+      return `<div class="card">
+        <div class="metal"><span class="dot" style="background:var(${m.css})"></span>${m.name}
+          <span class="unit">across all ${spanText(state.n).replace(/^\d+ /, state.n + '-').replace(/s$/, '')} periods</span></div>
+        <div class="big">Up in ${s.c.up} of ${s.total} periods (${w('up').toFixed(0)}%)</div>
+        <div class="prop" role="img" aria-label="Up ${s.c.up}, below threshold or flat ${s.c.flat}, down ${s.c.down}">
+          ${s.c.up ? `<span class="u" style="flex:${s.c.up}"></span>` : ''}
+          ${s.c.flat ? `<span class="f" style="flex:${s.c.flat}"></span>` : ''}
+          ${s.c.down ? `<span class="d" style="flex:${s.c.down}"></span>` : ''}
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--up)"></i>▲ Up ${s.c.up}</span>
+          ${s.c.flat ? `<span><i style="background:var(--flat)"></i>${state.thr > 0 ? 'Below threshold' : 'Flat'} ${s.c.flat}</span>` : ''}
+          <span><i style="background:var(--down)"></i>▼ Down ${s.c.down}</span>
+        </div>
+        ${few ? `<div class="warn"><b>Only ${s.total} periods.</b> Too few to treat this rate as reliable.</div>` : ''}
+        <dl class="stats">
+          <div><dt>Average change</dt><dd>${pct(s.avg)}</dd></div>
+          <div><dt>Median change</dt><dd>${pct(s.median)}</dd></div>
+          <div><dt>Best period</dt><dd>${pct(s.best[m.key].ret)}<small>${periodLabel(s.best)}</small></dd></div>
+          <div><dt>Worst period</dt><dd>${pct(s.worst[m.key].ret)}<small>${periodLabel(s.worst)}</small></dd></div>
+        </dl>
+      </div>`;
+    }).join('');
+  }
+
+  // ---------- notes ----------
+  function renderNotes(periods) {
+    const notes = ['These are <b>nominal price changes, before costs and inflation</b>. A price rise is not a profit: GST and the buy/sell spread are not included, and prices are monthly figures, not what a buyer gets on a given day.'];
+    if (state.mode === 'rolling') {
+      notes.push(`Rolling: ${periods.length} overlapping windows, one for every start month. They are <b>not independent</b>; one bad stretch appears in up to ${Math.min(state.n, periods.length)} of them.`);
+    } else {
+      const left = (P.length - 1) % state.n;
+      notes.push(`Back-to-back: ${periods.length} consecutive ${state.n}-month periods, counted back from ${mLabel(P[P.length - 1].month)}.` +
+        (left ? ` The oldest ${spanText(left)} (from ${mLabel(P[0].month)}) do not fill a whole period and are left out.` : ''));
+    }
+    const prov = P.filter(r => r.provisional).map(r => mLabel(r.month));
+    if (prov.length) notes.push(`Provisional (price not yet final): ${prov.join(', ')}.`);
+    document.getElementById('notes').innerHTML = notes.map(t => '<li>' + t + '</li>').join('');
+  }
+
+  // ---------- charts ----------
+  const retChart = echarts.init(document.getElementById('retChart'));
+  const priceChart = echarts.init(document.getElementById('priceChart'));
+
+  function tipBox() {
+    return { backgroundColor: css('--surface'), borderColor: css('--axis'), borderWidth: 1,
+             textStyle: { color: css('--ink'), fontSize: 13 }, extraCssText: 'box-shadow:0 4px 14px rgba(0,0,0,.15);' };
+  }
+
+  function renderReturns(periods) {
+    const col = { up: css('--up'), down: css('--down'), flat: css('--flat') };
+    const ink2 = css('--ink-2'), grid = css('--grid'), axis = css('--axis');
+    const dense = periods.length > 120;
+    let lo = 0, hi = 0;
+    for (const p of periods) for (const m of METALS) { lo = Math.min(lo, p[m.key].ret); hi = Math.max(hi, p[m.key].ret); }
+    const step = hi - lo > 200 ? 50 : hi - lo > 80 ? 20 : hi - lo > 30 ? 10 : 5;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    const cats = periods.map(p => mLabel(P[p.e].month));
+
+    const series = METALS.map((m, i) => ({
+      name: m.name, type: 'bar', xAxisIndex: i, yAxisIndex: i, barCategoryGap: dense ? '0%' : '18%', large: false,
+      data: periods.map(p => {
+        const r = p[m.key].ret, o = outcome(r, state.thr);
+        return { value: +r.toFixed(3),
+                 itemStyle: { color: col[o], opacity: p.prov ? 0.55 : 1,
+                              borderRadius: dense ? 0 : (r >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3]) } };
+      })
+    }));
+
+    retChart.setOption({
+      animation: false,
+      title: METALS.map((m, i) => ({ text: m.name, left: 56, top: i ? '47%' : 4,
+        textStyle: { color: css('--ink'), fontSize: 13, fontWeight: 600 } })),
+      grid: [{ left: 56, right: 16, top: 30, height: '33%' }, { left: 56, right: 16, top: '53%', height: '33%' }],
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      tooltip: Object.assign(tipBox(), {
+        trigger: 'axis', axisPointer: { type: 'shadow' },
+        formatter: params => {
+          const p = periods[params[0].dataIndex];
+          if (!p) return '';
+          let h = `<b>${periodLabel(p)}</b>${p.prov ? ' <span style="color:' + ink2 + '">(provisional)</span>' : ''}`;
+          for (const m of METALS) {
+            const L = p[m.key], o = outcome(L.ret, state.thr);
+            h += `<div style="margin-top:6px"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${col[o]};margin-right:6px"></span>` +
+                 `<b>${m.name} ${arrow(o)} ${pct(L.ret, 2)}</b> <span style="color:${ink2}">(${pct(L.ann)} a year)</span><br>` +
+                 `<span style="color:${ink2}">${rs(L.a)} → ${rs(L.b)}</span></div>`;
+          }
+          return h;
+        }
+      }),
+      xAxis: METALS.map((m, i) => ({ type: 'category', gridIndex: i, data: cats,
+        axisLine: { onZero: true, lineStyle: { color: axis } }, axisTick: { show: false },
+        axisLabel: { show: i === 1, color: ink2, hideOverlap: true } })),
+      yAxis: METALS.map((m, i) => ({ type: 'value', gridIndex: i, min: lo, max: hi, interval: step,
+        axisLabel: { color: ink2, formatter: v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '%' },
+        splitLine: { lineStyle: { color: grid } } })),
+      dataZoom: [
+        { type: 'inside', xAxisIndex: [0, 1] },
+        { type: 'slider', xAxisIndex: [0, 1], bottom: 8, height: 22, borderColor: axis,
+          textStyle: { color: ink2 }, brushSelect: false }
+      ],
+      series
+    }, true);
+  }
+
+  function renderPrices() {
+    const ink2 = css('--ink-2'), grid = css('--grid'), axis = css('--axis');
+    const cats = P.map(r => mLabel(r.month));
+    const firstProv = P.findIndex(r => r.provisional);
+    const series = METALS.map((m, i) => ({
+      name: `${m.name} (${m.unit})`, type: 'line', showSymbol: false, symbolSize: 8,
+      lineStyle: { width: 2, color: css(m.css) }, itemStyle: { color: css(m.css) },
+      data: P.map(r => r[m.key]),
+      markArea: i === 0 && firstProv >= 0 ? { silent: true, itemStyle: { color: css('--flat'), opacity: 0.18 },
+        data: [[{ xAxis: cats[Math.max(firstProv - 1, 0)] }, { xAxis: cats[cats.length - 1] }]] } : undefined
+    }));
+    priceChart.setOption({
+      animationDuration: 250,
+      legend: { top: 0, left: 56, textStyle: { color: ink2 }, icon: 'roundRect', itemWidth: 14, itemHeight: 4 },
+      grid: { left: 72, right: 20, top: 36, bottom: 64 },
+      tooltip: Object.assign(tipBox(), {
+        trigger: 'axis',
+        formatter: params => {
+          const r = P[params[0].dataIndex];
+          return `<b>${mLabel(r.month)}</b>${r.provisional ? ' <span style="color:' + ink2 + '">(provisional)</span>' : ''}` +
+            METALS.map(m => `<div style="margin-top:4px"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${css(m.css)};margin-right:6px"></span>${m.name}: <b>${rs(r[m.key])}</b> <span style="color:${ink2}">${m.unit.replace('Rs ', '')}</span></div>`).join('');
+        }
+      }),
+      xAxis: { type: 'category', data: cats, boundaryGap: false, axisLine: { lineStyle: { color: axis } },
+               axisTick: { show: false }, axisLabel: { color: ink2, hideOverlap: true } },
+      yAxis: { type: state.scale, min: state.scale === 'log' ? 1000 : 0, logBase: 10,
+               axisLabel: { color: ink2, formatter: v => v.toLocaleString('en-IN') },
+               splitLine: { lineStyle: { color: grid } } },
+      dataZoom: [
+        { type: 'inside' },
+        { type: 'slider', bottom: 8, height: 22, borderColor: axis, textStyle: { color: ink2 }, brushSelect: false }
+      ],
+      series
+    }, true);
+  }
+
+  // ---------- table ----------
+  const COLS = [
+    { k: 'e',  t: 'Period',            get: p => p.e },
+    { k: 'ga', t: 'Gold start',        get: p => p.gold.a },
+    { k: 'gb', t: 'Gold end',          get: p => p.gold.b },
+    { k: 'gr', t: 'Gold change',       get: p => p.gold.ret },
+    { k: 'gn', t: 'Gold per year',     get: p => p.gold.ann },
+    { k: 'sa', t: 'Silver start',      get: p => p.silver.a },
+    { k: 'sb', t: 'Silver end',        get: p => p.silver.b },
+    { k: 'sr', t: 'Silver change',     get: p => p.silver.ret },
+    { k: 'sn', t: 'Silver per year',   get: p => p.silver.ann }
+  ];
+  function renderTable(periods) {
+    const col = COLS.find(c => c.k === state.sortKey);
+    const rows = periods.slice().sort((x, y) => (col.get(x) - col.get(y)) * state.sortDir);
+    document.querySelector('#tbl thead').innerHTML = '<tr>' + COLS.map(c =>
+      `<th data-k="${c.k}" aria-sort="${c.k === state.sortKey ? (state.sortDir > 0 ? 'ascending' : 'descending') : 'none'}">${c.t}${c.k === state.sortKey ? (state.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
+    const cell = L => {
+      const o = outcome(L.ret, state.thr);
+      return `<td>${rs(L.a)}</td><td>${rs(L.b)}</td><td class="${o}">${arrow(o)} ${pct(L.ret, 2)}</td><td>${pct(L.ann)}</td>`;
+    };
+    document.querySelector('#tbl tbody').innerHTML = rows.map(p =>
+      `<tr><td>${periodLabel(p)}${p.prov ? ' <span class="badge">provisional</span>' : ''}</td>${cell(p.gold)}${cell(p.silver)}</tr>`).join('');
+    document.getElementById('tableSub').textContent =
+      `${periods.length} periods of ${spanText(state.n)}. Click a column heading to sort. "Per year" is the change annualised.`;
+  }
+
+  // ---------- wiring ----------
+  let periods = [];
+  function render() {
+    periods = computePeriods(state.n, state.mode);
+    document.getElementById('nRange').value = Math.min(state.n, 120);
+    document.getElementById('nNum').value = state.n;
+    document.querySelectorAll('#presets button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === state.n));
+    document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === state.mode));
+    document.querySelectorAll('#scale button').forEach(b => b.setAttribute('aria-pressed', b.dataset.scale === state.scale));
+    document.getElementById('retTitle').textContent =
+      `Price change over each ${state.n}-month period (${state.mode === 'rolling' ? 'rolling' : 'back-to-back'})`;
+    renderNotes(periods); renderTiles(periods); renderReturns(periods); renderTable(periods);
+  }
+  function setN(v) {
+    v = Math.round(+v);
+    if (!isFinite(v)) return;
+    state.n = Math.max(1, Math.min(maxN, v));
+    render();
+  }
+
+  document.getElementById('range').textContent =
+    `${P.length} monthly prices, ${mLabel(P[0].month)} to ${mLabel(P[P.length - 1].month)}. Pick a span to see how often the price rose or fell over it.`;
+  document.getElementById('nNum').max = maxN;
+  document.getElementById('presets').innerHTML = [3, 6, 12, 24, 36, 60].map(n => `<button data-n="${n}">${n}</button>`).join('');
+  document.getElementById('nRange').addEventListener('input', e => setN(e.target.value));
+  document.getElementById('nNum').addEventListener('change', e => setN(e.target.value));
+  document.getElementById('presets').addEventListener('click', e => { if (e.target.dataset.n) setN(e.target.dataset.n); });
+  document.getElementById('mode').addEventListener('click', e => { if (e.target.dataset.mode) { state.mode = e.target.dataset.mode; render(); } });
+  document.getElementById('thr').addEventListener('input', e => { state.thr = Math.max(0, +e.target.value || 0); render(); });
+  document.getElementById('scale').addEventListener('click', e => {
+    if (e.target.dataset.scale) { state.scale = e.target.dataset.scale; render(); renderPrices(); }
+  });
+  document.querySelector('#tbl thead').addEventListener('click', e => {
+    const k = e.target.dataset.k; if (!k) return;
+    if (k === state.sortKey) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = -1; }
+    renderTable(periods);
+  });
+  window.addEventListener('resize', () => { retChart.resize(); priceChart.resize(); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { render(); renderPrices(); });
+
+  render();
+  renderPrices();
+  window.__dash = { state, computePeriods, stats, render };
+})();
+</script>
+</body>
+</html>
